@@ -1,11 +1,51 @@
 local insideJammer = false
 
-function IsJammerAllowed(id, channel)
+local function showJammerText()
+    if insideJammer then lib.showTextUI('[E] Configure Jammer') end
+end
+
+local function getNearestJammer()
+    local coords = GetEntityCoords(cache.ped)
+    local nearest, distance
     for i=1, #Radio.jammer do
         local entity = Radio.jammer[i]
-        if entity.id == id then
-            return lib.table.contains(entity.allowedChannels, channel)
+        local dist = #(coords - entity.zoneJammer.coords)
+        if entity.zoneJammer.insideZone and (not nearest or dist < distance) then
+            nearest, distance = entity, dist
         end
+    end
+    return nearest
+end
+
+function IsJammed(channel)
+    for i=1, #Radio.jammer do
+        local entity = Radio.jammer[i]
+        if entity.inside and not lib.table.contains(entity.allowedChannels, channel) then return true end
+    end
+    return false
+end
+
+function IsJammerDamaged(object)
+    return NetworkDoesEntityExistWithNetworkId(object) and GetEntityHealth(NetworkGetEntityFromNetworkId(object)) <= 0
+end
+
+function ToggleJammerZone(jammer, state)
+    if jammer.zone then
+        jammer.zone:remove()
+        jammer.zone = nil
+        jammer.inside = false
+        -- the new zone needs its first check to find out who is inside
+        if state then SetTimeout(500, function() Radio:UpdateJammer() end) else Radio:UpdateJammer() end
+    end
+    if state then
+        jammer.zone = lib.zones.sphere({
+            coords = jammer.coords,
+            radius = jammer.range,
+            debug = Shared.Debug,
+            jammer = jammer,
+            onEnter = OnEnterJammerZone,
+            onExit = OnExitJammerZone
+        })
     end
 end
 
@@ -113,7 +153,7 @@ function Radio:connecttoradio(channel)
     if not lib.table.contains(Radio.recomended, channel) then
         Radio.recomended[#Radio.recomended+1] = channel
     end
-    if self.insideJammer then
+    if self.signalJammed then
         Radio.signalJammed = false
         Radio:SendSvelteMessage("insideJammer", false)
     end
@@ -186,52 +226,58 @@ end
 function Radio:CalculateTimeToDisplay()
 	local hour = GetClockHours()
     local minute = GetClockMinutes()
-    local second = GetClockSeconds()
 
 	if minute <= 9 then
 		minute = "0" .. minute
     end
 
-    local obj = hour..":"..minute
+    return hour..":"..minute
+end
 
-    return obj, (60 - second)
+function Radio:LoadJammer()
+    TriggerServerEvent('mm_radio:server:createdefaultjammer')
+    local jammer = lib.callback.await('mm_radio:server:getjammer', false)
+    for i=1, #jammer do
+        TriggerEvent('mm_radio:client:syncobject', jammer[i])
+    end
 end
 
 function Radio:RemoveJammerZone()
     for i=1, #self.jammer do
-        self.jammer[i].zone:remove()
+        if self.jammer[i].zone then self.jammer[i].zone:remove() end
         self.jammer[i].zoneJammer:remove()
     end
+    if insideJammer then lib.hideTextUI() end
 end
 
 function Radio:OpenJammerConfig(id)
     for i=1, #Radio.jammer do
-        if Radio.jammer[i].id == id then
-            local isDamaged = GetEntityHealth(Radio.jammer[i].entity) <= 0
+        local entity = Radio.jammer[i]
+        if entity.id == id then
+            local isDamaged = IsJammerDamaged(entity.object)
             lib.registerContext({
                 id = 'jammer_menu',
                 title = 'Jammer Configuration',
-                onExit = function ()
-                    if insideJammer then lib.showTextUI('[E] Configure Jammer') end
-                end,
+                onExit = showJammerText,
                 options = {
                     {
                         title = 'Toggle Jammer Switch',
-                        description = 'Turn On/Off this jammer, Current State: '..(Radio.jammer[i].enable and 'Enabled' or 'Disabled'),
+                        description = 'Turn On/Off this jammer, Current State: '..(entity.enable and 'Enabled' or 'Disabled'),
                         disabled = isDamaged,
                         icon = 'fa-toggle-on',
                         onSelect = function ()
-                            TriggerServerEvent('mm_radio:server:togglejammer', Radio.jammer[i].id)
-                            lib.showTextUI('[E] Configure Jammer')
+                            TriggerServerEvent('mm_radio:server:togglejammer', entity.id)
+                            showJammerText()
                         end
                     },
                     {
                         title = 'Remove Jammer',
                         description = 'Remove this jammer',
                         icon = 'fa-trash',
-                        disabled = not Radio.jammer[i].canRemove,
+                        disabled = not entity.canRemove,
                         onSelect = function ()
-                            TriggerServerEvent('mm_radio:server:removejammer', Radio.jammer[i].id, isDamaged)
+                            TriggerServerEvent('mm_radio:server:removejammer', entity.id, IsJammerDamaged(entity.object))
+                            SetTimeout(500, showJammerText)
                         end
                     },
                     {
@@ -249,12 +295,12 @@ function Radio:OpenJammerConfig(id)
                                     min = Shared.Jammer.range.min,
                                     max = Shared.Jammer.range.max,
                                     step = Shared.Jammer.range.step,
-                                    default = Radio.jammer[i].range,
+                                    default = entity.range,
                                 },
                             })
+                            showJammerText()
                             if not input then return end
-                            TriggerServerEvent('mm_radio:server:changeJammerRange', Radio.jammer[i].id, input[1])
-                            lib.showTextUI('[E] Configure Jammer')
+                            TriggerServerEvent('mm_radio:server:changeJammerRange', entity.id, input[1])
                         end
                     },
                     {
@@ -267,17 +313,18 @@ function Radio:OpenJammerConfig(id)
                                 id = 'jammer_allowed_channel',
                                 title = 'Allowed Channel',
                                 menu = 'jammer_menu',
+                                onExit = showJammerText,
                                 options = {}
                             }
-                            for j=1, #Radio.jammer[i].allowedChannels do
+                            for j=1, #entity.allowedChannels do
                                 allowedChannels.options[#allowedChannels.options+1] = {
-                                    title = 'Channel '..Radio.jammer[i].allowedChannels[j],
+                                    title = 'Channel '..entity.allowedChannels[j],
                                     description = 'Remove this channel from allowed channel',
                                     icon = 'fa-trash',
                                     onSelect = function ()
-                                        table.remove(Radio.jammer[i].allowedChannels, j)
-                                        TriggerServerEvent('mm_radio:server:removeallowedchannel', Radio.jammer[i].id, Radio.jammer[i].allowedChannels)
-                                        lib.showTextUI('[E] Configure Jammer')
+                                        table.remove(entity.allowedChannels, j)
+                                        TriggerServerEvent('mm_radio:server:removeallowedchannel', entity.id, entity.allowedChannels)
+                                        showJammerText()
                                     end
                                 }
                             end
@@ -289,10 +336,10 @@ function Radio:OpenJammerConfig(id)
                                     local input = lib.inputDialog('Add Channel', {
                                         {type = 'number', label = 'Channel Frequency', description = 'Provide Channel Frequency', icon = 'fa-wifi', precision = 2},
                                     })
+                                    showJammerText()
                                     if not input then return end
-                                    table.insert(Radio.jammer[i].allowedChannels, input[1])
-                                    TriggerServerEvent('mm_radio:server:addallowedchannel', Radio.jammer[i].id, Radio.jammer[i].allowedChannels)
-                                    lib.showTextUI('[E] Configure Jammer')
+                                    table.insert(entity.allowedChannels, input[1])
+                                    TriggerServerEvent('mm_radio:server:addallowedchannel', entity.id, entity.allowedChannels)
                                 end
                             }
                             lib.registerContext(allowedChannels)
@@ -307,30 +354,12 @@ function Radio:OpenJammerConfig(id)
     end
 end
 
-function Radio:UpdateJammerZone(id, allowedChannels)
-    if not self.insideJammer then return end
-    local containChannel = lib.table.contains(allowedChannels, self.RadioChannel)
-    self.insideJammerZone = id
-    if not containChannel then
-        self.signalJammed = true
-        self:SendSvelteMessage("insideJammer", true)
-        exports["pma-voice"]:setRadioChannel(0)
-    else
-        self.signalJammed = false
-        self:SendSvelteMessage("insideJammer", false)
-        exports["pma-voice"]:setRadioChannel(self.RadioChannel)
-    end
-end
-
-function Radio:UpdateJammerRemove(id)
-    if self.insideJammerZone == id then
-        self.insideJammer = false
-        if IsJammerAllowed(id, self.RadioChannel) then return end
-        self.insideJammerZone = 0
-        self.signalJammed = false
-        self:SendSvelteMessage("insideJammer", false)
-        exports["pma-voice"]:setRadioChannel(self.RadioChannel)
-    end
+function Radio:UpdateJammer()
+    local isJammed = IsJammed(self.RadioChannel)
+    if isJammed == self.signalJammed then return end
+    self.signalJammed = isJammed
+    self:SendSvelteMessage("insideJammer", isJammed)
+    exports["pma-voice"]:setRadioChannel(isJammed and 0 or self.RadioChannel)
 end
 
 function Radio:LeaveOnDeath()
@@ -345,10 +374,14 @@ end
 
 function UpdateTime()
     CreateThread(function()
+        local shownTime
         while Radio.usingRadio do
-            local currentTime, nextUpdate = Radio:CalculateTimeToDisplay()
-            Radio:SendSvelteMessage("UpdateTime", currentTime)
-            Wait(nextUpdate*1000)
+            local currentTime = Radio:CalculateTimeToDisplay()
+            if currentTime ~= shownTime then
+                shownTime = currentTime
+                Radio:SendSvelteMessage("updateTime", currentTime)
+            end
+            Wait(1000)
         end
     end)
 end
@@ -367,68 +400,49 @@ function DisableControls()
     end)
 end
 
-function OnInsideJammerZone(data)
+function OnInsideJammerZone(jammer)
     CreateThread(function()
-        while Radio.insideJammer do
-            local isDamaged = GetEntityHealth(data.entity) <= 0
-            if isDamaged then
-                for i=1, #Radio.jammer do
-                    local entity = Radio.jammer[i]
-                    if entity.id == data.jammerid then
-                        Radio:UpdateJammerRemove(data.jammerid)
-                        entity.zone:remove()
-                    end
-                end
-            end
+        while jammer.inside do
+            if IsJammerDamaged(jammer.object) then ToggleJammerZone(jammer, false) end
             Wait(5000)
         end
     end)
 end
 
 function OnEnterJammerZone(self)
-    if GetEntityHealth(self.entity) <= 0 then return end
-    Radio.insideJammer = true
-    Radio.insideJammerZone = self.jammerid
-    OnInsideJammerZone(self)
-    if IsJammerAllowed(self.jammerid, Radio.RadioChannel) then return end
-    Radio.signalJammed = true
-    Radio:SendSvelteMessage("insideJammer", true)
-    exports["pma-voice"]:setRadioChannel(0)
+    if IsJammerDamaged(self.jammer.object) then return end
+    self.jammer.inside = true
+    OnInsideJammerZone(self.jammer)
+    Radio:UpdateJammer()
 end
 
 function OnExitJammerZone(self)
-    Radio.insideJammer = false
-    Radio.insideJammerZone = 0
-    if IsJammerAllowed(self.jammerid, Radio.RadioChannel) then return end
-    Radio.signalJammed = false
-    Radio:SendSvelteMessage("insideJammer", false)
-    exports["pma-voice"]:setRadioChannel(Radio.RadioChannel)
+    self.jammer.inside = false
+    Radio:UpdateJammer()
 end
 
-function OnEnterJammer(self)
+function OnEnterJammer()
     if not Shared.Jammer.permission or not (lib.table.contains(Shared.Jammer.permission, Radio.PlayerJob) or lib.table.contains(Shared.Jammer.permission, Radio.PlayerGang)) then
         return
     end
     lib.showTextUI('[E] Configure Jammer')
+    if insideJammer then return end
     insideJammer = true
     CreateThread(function()
-        while insideJammer do
+        while getNearestJammer() do
             if IsControlJustPressed(0, 38) then
-                Radio:OpenJammerConfig(self.jammerid)
+                Radio:OpenJammerConfig(getNearestJammer().id)
                 lib.hideTextUI()
             end
             Wait(5)
         end
+        lib.hideTextUI()
+        insideJammer = false
     end)
 end
 
-function OnExitJammer()
-    lib.hideTextUI()
-    insideJammer = false
-end
-
 function JoinRadio(channel)
-    if Radio.insideJammer and not IsJammerAllowed(Radio.insideJammerZone, channel) then
+    if IsJammed(channel) then
         return Radio:Notify(locale('jammer_notify_description', channel), 10000)
     end
     if not channel or channel > Shared.MaxFrequency or channel < 1 then
@@ -477,14 +491,18 @@ lib.addKeybind({
     end
 })
 
+-- 2.2 - 1 is 1.2000000000000002, a channel nobody else is on
+local function switchChannel(step)
+    if not Radio.onRadio then return end
+    JoinRadio(tonumber(('%.10g'):format(Radio.RadioChannel + step)))
+end
+
 lib.addKeybind({
     name = '+channel',
     description = 'Press to switch to next radio channel',
     defaultKey = 'PERIOD',
     onPressed = function()
-        if not Radio.onRadio then return end
-        local currentChannel = Radio.RadioChannel
-        JoinRadio(currentChannel + 1)
+        switchChannel(1)
     end
 })
 
@@ -493,9 +511,7 @@ lib.addKeybind({
     description = 'Press to switch to previous radio channel',
     defaultKey = 'COMMA',
     onPressed = function()
-        if not Radio.onRadio then return end
-        local currentChannel = Radio.RadioChannel
-        JoinRadio(currentChannel - 1)
+        switchChannel(-1)
     end
 })
 

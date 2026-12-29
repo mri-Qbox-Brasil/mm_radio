@@ -140,6 +140,7 @@ local function createJammer(data, source)
         local jammerData = {
             enable = true,
             entity = entity,
+            object = netobj,
             id = data.id,
             coords = data.coords,
             range = data.range,
@@ -225,16 +226,22 @@ RegisterNetEvent('mm_radio:server:togglejammer', function(id)
     TriggerClientEvent('mm_radio:client:togglejammer', -1, id, entity.enable)
 end)
 
-RegisterNetEvent('mm_radio:server:removejammer', function(id)
+RegisterNetEvent('mm_radio:server:removejammer', function(id, isDamaged)
     local src = source
     local entity, index = getJammer(id)
     if not entity or not entity.canRemove or not isNearJammer(src, entity) then return end
+    -- only the client can tell, GetEntityHealth is always 0 for objects on the server
+    if not isDamaged and not exports.ox_inventory:CanCarryItem(src, 'jammer', 1) then
+        return TriggerClientEvent('ox_lib:notify', src, {
+            title = 'You have no room for the jammer',
+            type = 'error'
+        })
+    end
 
-    local shouldRefund = GetEntityHealth(entity.entity) > 0
-    DeleteEntity(entity.entity)
+    if DoesEntityExist(entity.entity) then DeleteEntity(entity.entity) end
     TriggerClientEvent('mm_radio:client:removejammer', -1, id)
     table.remove(jammer, index)
-    if shouldRefund then exports.ox_inventory:AddItem(src, 'jammer', 1) end
+    if not isDamaged then exports.ox_inventory:AddItem(src, 'jammer', 1) end
 end)
 
 RegisterNetEvent('mm_radio:server:changeJammerRange', function(id, range)
@@ -263,11 +270,7 @@ end)
 
 RegisterNetEvent('mm_radio:server:addToRadioChannel', function(channel, username)
     local src = source
-    if not isFiniteNumber(channel) or channel <= 0 or channel > Shared.MaxFrequency then return end
-
-    local normalizedChannel = math.floor(channel * 100 + 0.5) / 100
-    if math.abs(channel - normalizedChannel) > 0.00001 or not canUpdateRadio(src) then return end
-    channel = normalizedChannel
+    if not isFiniteNumber(channel) or channel <= 0 or channel > Shared.MaxFrequency or not canUpdateRadio(src) then return end
 
     local player = exports.qbx_core:GetPlayer(src)
     if not player or not hasRadio(src) or not hasChannelPermission(player, channel) then return end
@@ -298,7 +301,7 @@ end)
 AddEventHandler('onResourceStop', function(resourceName)
     if (GetCurrentResourceName() ~= resourceName) then return end
     for i=1, #jammer do
-        DeleteEntity(jammer[i].entity)
+        if DoesEntityExist(jammer[i].entity) then DeleteEntity(jammer[i].entity) end
     end
     jammer = {}
     SaveResourceFile(GetCurrentResourceName(), 'battery.json', json.encode(batteryData), -1)
@@ -307,6 +310,15 @@ end)
 AddEventHandler('onResourceStart', function(resourceName)
     if (GetCurrentResourceName() ~= resourceName) then return end
     batteryData = json.decode(LoadResourceFile(GetCurrentResourceName(), 'battery.json')) or {}
+end)
+
+AddEventHandler('entityRemoved', function()
+    for i = #jammer, 1, -1 do
+        if not DoesEntityExist(jammer[i].entity) then
+            TriggerClientEvent('mm_radio:client:removejammer', -1, jammer[i].id)
+            table.remove(jammer, i)
+        end
+    end
 end)
 
 AddEventHandler("playerDropped", function()
