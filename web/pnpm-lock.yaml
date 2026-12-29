@@ -32,7 +32,7 @@ importers:
         version: 4.0.5
       svelte-check:
         specifier: ^3.4.6
-        version: 3.4.6(postcss@8.4.30)(svelte@4.0.5)
+        version: 3.4.6(postcss-load-config@4.0.1(postcss@8.4.30))(postcss@8.4.30)(svelte@4.0.5)
       tailwindcss:
         specifier: ^3.3.3
         version: 3.3.3
@@ -643,8 +643,8 @@ packages:
     resolution: {integrity: sha512-uWjbaKIK3T1OSVptzX7Nl6PvQ3qAGtKEtVRjRuazjfL3Bx5eI409VZSqgND+4UNnmzLVdPj9FqFJNPqBZFve4w==}
     hasBin: true
 
-  rollup@3.29.3:
-    resolution: {integrity: sha512-T7du6Hum8jOkSWetjRgbwpM6Sy0nECYrYRSmZjayFcOddtKJWU4d17AC3HNUk7HRuqy4p+G7aEZclSHytqUmEg==}
+  rollup@3.30.0:
+    resolution: {integrity: sha512-kQvGasUgN+AlWGliFn2POSajRQEsULVYFGTvOZmK06d7vCD+YhZztt70kGk3qaeAXeWYL5eO7zx+rAubBc55eA==}
     engines: {node: '>=14.18.0', npm: '>=8.0.0'}
     hasBin: true
 
@@ -926,7 +926,7 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.15.0
 
-  '@sveltejs/vite-plugin-svelte-inspector@1.0.4(@sveltejs/vite-plugin-svelte@2.4.2)(svelte@4.0.5)(vite@4.4.9)':
+  '@sveltejs/vite-plugin-svelte-inspector@1.0.4(@sveltejs/vite-plugin-svelte@2.4.2(svelte@4.0.5)(vite@4.4.9))(svelte@4.0.5)(vite@4.4.9)':
     dependencies:
       '@sveltejs/vite-plugin-svelte': 2.4.2(svelte@4.0.5)(vite@4.4.9)
       debug: 4.3.4
@@ -937,7 +937,7 @@ snapshots:
 
   '@sveltejs/vite-plugin-svelte@2.4.2(svelte@4.0.5)(vite@4.4.9)':
     dependencies:
-      '@sveltejs/vite-plugin-svelte-inspector': 1.0.4(@sveltejs/vite-plugin-svelte@2.4.2)(svelte@4.0.5)(vite@4.4.9)
+      '@sveltejs/vite-plugin-svelte-inspector': 1.0.4(@sveltejs/vite-plugin-svelte@2.4.2(svelte@4.0.5)(vite@4.4.9))(svelte@4.0.5)(vite@4.4.9)
       debug: 4.3.4
       deepmerge: 4.3.1
       kleur: 4.1.5
@@ -1290,8 +1290,9 @@ snapshots:
   postcss-load-config@4.0.1(postcss@8.4.30):
     dependencies:
       lilconfig: 2.1.0
-      postcss: 8.4.30
       yaml: 2.3.2
+    optionalDependencies:
+      postcss: 8.4.30
 
   postcss-nested@6.0.1(postcss@8.4.30):
     dependencies:
@@ -1337,7 +1338,7 @@ snapshots:
     dependencies:
       glob: 7.2.3
 
-  rollup@3.29.3:
+  rollup@3.30.0:
     optionalDependencies:
       fsevents: 2.3.3
 
@@ -1381,7 +1382,7 @@ snapshots:
 
   supports-preserve-symlinks-flag@1.0.0: {}
 
-  svelte-check@3.4.6(postcss@8.4.30)(svelte@4.0.5):
+  svelte-check@3.4.6(postcss-load-config@4.0.1(postcss@8.4.30))(postcss@8.4.30)(svelte@4.0.5):
     dependencies:
       '@jridgewell/trace-mapping': 0.3.19
       chokidar: 3.5.3
@@ -1390,7 +1391,7 @@ snapshots:
       picocolors: 1.0.0
       sade: 1.8.1
       svelte: 4.0.5
-      svelte-preprocess: 5.0.4(postcss@8.4.30)(svelte@4.0.5)(typescript@5.2.2)
+      svelte-preprocess: 5.0.4(postcss-load-config@4.0.1(postcss@8.4.30))(postcss@8.4.30)(svelte@4.0.5)(typescript@5.2.2)
       typescript: 5.2.2
     transitivePeerDependencies:
       - '@babel/core'
@@ -1409,15 +1410,17 @@ snapshots:
 
   svelte-marquee-text-widget@1.1.0: {}
 
-  svelte-preprocess@5.0.4(postcss@8.4.30)(svelte@4.0.5)(typescript@5.2.2):
+  svelte-preprocess@5.0.4(postcss-load-config@4.0.1(postcss@8.4.30))(postcss@8.4.30)(svelte@4.0.5)(typescript@5.2.2):
     dependencies:
       '@types/pug': 2.0.7
       detect-indent: 6.1.0
       magic-string: 0.27.0
-      postcss: 8.4.30
       sorcery: 0.11.0
       strip-indent: 3.0.0
       svelte: 4.0.5
+    optionalDependencies:
+      postcss: 8.4.30
+      postcss-load-config: 4.0.1(postcss@8.4.30)
       typescript: 5.2.2
 
   svelte@4.0.5:
@@ -1499,12 +1502,12 @@ snapshots:
     dependencies:
       esbuild: 0.18.20
       postcss: 8.4.30
-      rollup: 3.29.3
+      rollup: 3.30.0
     optionalDependencies:
       fsevents: 2.3.3
 
   vitefu@0.2.4(vite@4.4.9):
-    dependencies:
+    optionalDependencies:
       vite: 4.4.9
 
   wrappy@1.0.2: {}
